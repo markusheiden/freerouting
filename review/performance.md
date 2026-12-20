@@ -501,8 +501,25 @@ change, so a repeated check of the same (drill, layer) gives the same result. Re
 checks on bm01 (3 passes), 8.3% on IMSAI (1 pass) and 15.5% on esp (2 passes). A cache would save
 about 1 to 3% of CPU; I dropped it.
 
-**Open:** `DrillPage.getDrills` (13 to 22%) is unexamined. Count how often a page's drills could be
-reused before building a cache. A separate tree per layer would prune more than the masks, but it
+**Drill pages: not worth caching.** Most of `DrillPage.getDrills` builds the rooms of the drills
+(`ExpansionDrill.calculateExpansionRooms`), and those rooms belong to the engine of one connection;
+reusing them is the retained database of section 7. Only the drill geometry (obstacle cutouts,
+`splitToConvex`, tree query) could be reused:
+
+| | esp (10 passes) | IMSAI (2) | FHT-VGA (1) | bm01 (6) |
+|---|---|---|---|---|
+| `getDrills`, share of CPU | 21.9% | 13.2% | 21.9% | |
+| of it room building | 14.9% | 9.9% | 20.9% | |
+| of it geometry | 7.0% | 3.2% | 1.1% | |
+| page computations | 59,718 | 148,681 | 35,828 | 15,240 |
+| with input identical to an earlier one | 29.4% | 12.3% | 1.1% | 6.9% |
+
+Identical input means the same page, net, flags, tree and obstacle cutouts. A perfect cache would save
+about 2% of CPU on esp, 0.4% on IMSAI and nothing on FHT-VGA, before its own cost; I dropped it.
+
+**Result:** with #1354, the result-preserving changes in the maze search are exhausted as far as these
+profiles show. Larger gains need changes to the search itself (for example cheaper or lazier rooms),
+which change routing results and need a corpus measurement. A separate tree per layer would prune more than the masks, but it
 changes the walk order of the 45-degree tree and therefore the routing result.
 
 Data and scripts: `logs/maze-layermask/`.
