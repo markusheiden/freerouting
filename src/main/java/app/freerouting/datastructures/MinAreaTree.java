@@ -131,7 +131,7 @@ public class MinAreaTree extends ShapeTree {
       TreeNode currentNode;
       while ((currentNode = stack.pop()) != null) {
         onNodeVisited();
-        if (currentNode.hasShapesOn(layers) && currentNode.boundingShape.intersects(shape)) {
+        if (currentNode.hasShapesOn(layers) && currentNode.boundsIntersect(shape)) {
           if (currentNode instanceof Leaf leaf) {
             result.add(leaf);
           } else {
@@ -220,7 +220,7 @@ public class MinAreaTree extends ShapeTree {
       onNodeVisited();
       if (currentNode == null
           || !currentNode.hasShapesOn(layers)
-          || !currentNode.boundingShape.intersects(overallBounds)) {
+          || !currentNode.boundsIntersect(overallBounds)) {
         continue;
       }
       long activeMask = 0L;
@@ -228,7 +228,7 @@ public class MinAreaTree extends ShapeTree {
       while (m != 0L) {
         int b = Long.numberOfTrailingZeros(m);
         m &= m - 1L;
-        if (currentNode.boundingShape.intersects(bucketBounds[b])) {
+        if (currentNode.boundsIntersect(bucketBounds[b])) {
           activeMask |= (1L << b);
         }
       }
@@ -245,7 +245,7 @@ public class MinAreaTree extends ShapeTree {
             int b = Long.numberOfTrailingZeros(lm);
             lm &= lm - 1L;
             for (int i = bucketStarts[b]; i < bucketStarts[b + 1]; i++) {
-              if (shapes[i] != null && leaf.boundingShape.intersects(shapes[i])) {
+              if (shapes[i] != null && leaf.boundsIntersect(shapes[i])) {
                 result.add(leaf);
                 matched = true;
                 break;
@@ -329,8 +329,8 @@ public class MinAreaTree extends ShapeTree {
 
     while (!(node instanceof Leaf)) {
       InnerNode currentInnerNode = (InnerNode) node;
-      currentInnerNode.boundingShape =
-          leafToInsert.boundingShape.union(currentInnerNode.boundingShape);
+      currentInnerNode.setBoundingShape(
+          leafToInsert.boundingShape.union(currentInnerNode.boundingShape));
       currentInnerNode.layers |= leafToInsert.layers;
 
       // Choose the child, so that the area increase of that child after taking the union
@@ -413,7 +413,7 @@ public class MinAreaTree extends ShapeTree {
     parent.parent = null;
     parent.firstChild = null;
     parent.secondChild = null;
-    parent.boundingShape = null;
+    parent.setBoundingShape(null);
 
     // recalculate the layers of the ancestors as long as they change
     for (var node = grandParent; node != null; node = node.parent) {
@@ -435,7 +435,7 @@ public class MinAreaTree extends ShapeTree {
         // the new bounds are not smaller, no further recalculate necessary
         break;
       }
-      nodeToRecalculate.boundingShape = newBounds;
+      nodeToRecalculate.setBoundingShape(newBounds);
       nodeToRecalculate = nodeToRecalculate.parent;
     }
   }
