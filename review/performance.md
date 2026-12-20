@@ -470,3 +470,39 @@ causes the regression. The 262 violations are the same in every run.
 (default 3). esp board: the default is byte-identical to master (12 unrouted); `0` gives 0 unrouted
 in 285 instead of 409 user-seconds. ZX81 with its `.kicad_pro`: the default is byte-identical to
 master (5 unrouted); `0` gives 10 unrouted, so the default of 3 stays right there.
+
+## 9. Follow-up: the maze search itself (2026-12-20)
+
+**Profile** (master c2b9b02aa, autorouter only, 1 thread, JFR, inclusive):
+
+| Frame | esp (10 passes) | IMSAI (2 passes) | FHT-VGA (2 passes) |
+|---|---|---|---|
+| `ShapeSearchTree45Degree.completeShape` | 31% | 28% | 50% |
+| `MinAreaTree.collectOverlapsUnlocked` | 23% | 16% | 8% |
+| `DrillPage.getDrills` | 22% | 13% | 22% |
+| `ForcedPadRouter.checkForcedPad` | n/a | 20% | n/a |
+
+**Layer masks: upstream PR #1354.** The tree walks visited the obstacles of every layer and dropped
+those on other layers only at the leaf. On esp (4 layers) 75% of the leaves reached by the
+`completeShape` walk were on another layer, on bm01 (2 layers) 52%. Each tree node now carries a bit
+per layer of its subtree, and the `completeShape` walks and the layer-filtered overlap queries skip
+subtrees without the layer. The order of the remaining leaves is unchanged.
+- esp, 2 passes: nodes tested -32%, leaves -75%, inner nodes only -10% (layers are interleaved in
+  space).
+- The SES is byte-identical to master on esp, IMSAI, bm01 and Sofle (fanout and optimizer off), and on
+  bm01, bm11, rpi_splitter and Issue649 with the default pipeline.
+- A whole-tree check of the masks during routing (578 checks) found no wrong and no stale mask.
+- CPU: esp 15 passes, three concurrent pairs, 11 to 14% less; bm11 default pipeline 118.3 to 109.8 s.
+- Separately, branch `perf/tree-inline-bounds` (octagon bounds inlined in the tree nodes) gives
+  about 3.5%.
+
+**Forced-pad check: not worth caching.** Within one search the board and the drill rooms do not
+change, so a repeated check of the same (drill, layer) gives the same result. Repeats are 9.7% of the
+checks on bm01 (3 passes), 8.3% on IMSAI (1 pass) and 15.5% on esp (2 passes). A cache would save
+about 1 to 3% of CPU; I dropped it.
+
+**Open:** `DrillPage.getDrills` (13 to 22%) is unexamined. Count how often a page's drills could be
+reused before building a cache. A separate tree per layer would prune more than the masks, but it
+changes the walk order of the 45-degree tree and therefore the routing result.
+
+Data and scripts: `logs/maze-layermask/`.

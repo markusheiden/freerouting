@@ -546,6 +546,10 @@ Details for step 4:
 - Floating-point sums, such as the weighted length, must keep exactly the current accumulation
   order. The #933 plan notes that a different order changes optimizer decisions.
 
+Single-threaded follow-up (2026-12-20): the maze search itself is the remaining lever. Layer masks
+in the shape search tree cut 11 to 14% of CPU on esp with identical output (upstream PR #1354); see
+`review/performance.md` section 9.
+
 Not recommended:
 - parallelism inside one search (6.1);
 - spatial bins (6.3);
