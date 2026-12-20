@@ -3,7 +3,8 @@
 Date: 2026-12-19. Scope: whether the routing pipeline (fanout, autorouter, optimizer) can use more
 cores, and whether making classes immutable would help. The analysis was written on 2026-12-19
 without changing any code. On 2026-12-20 I measured recommendations 2 and 6 in experimental builds
-that are not committed (sections 4.1 and 6.2).
+that are not committed (sections 4.1 and 6.2). On 2026-12-21 I added the status of the
+recommendations (section 9) and the single-threaded follow-up.
 
 The source is the working tree on `fix/retained-autoroute-database`, which is `master` (`c2b9b02aa`)
 plus the retained-DB work in progress. That work changes a few lines in `AutorouteEngine` (incomplete
@@ -532,7 +533,7 @@ jobs, and use the same worker count for the baseline and the candidate.
 |---|---|---|---|---|
 | 1 | Replace the wall-clock `TimeLimit` inside searches with work budgets (section 7) | Changes only where a limit fires today. Measure that first. | Small | Determinism. A prerequisite for everything else. |
 | 2 | ~~Optimizer: serialize the baseline once per pass, deserialize without the lock (4.1 a)~~ | Identical (measured) | Small | **Measured: no gain.** Writing the board is 0.2% of optimizer-worker CPU on bm01, and there is no lock contention (4.1). |
-| 3 | Fix the unsafe publication in `PolygonShape.splitToConvex` and make the lazy geometry caches build fully before they assign (5.2) | Identical | Small | Removes a latent race. A prerequisite for sharing. |
+| 3 | Fix the unsafe publication in `PolygonShape.splitToConvex` and make the lazy geometry caches build fully before they assign (5.2) | Identical | Small | Removes a latent race. A prerequisite for sharing. **Open as upstream PR #1346.** |
 | 4 | Parallelize the pass-boundary bookkeeping: `BoardStatistics`, `getAllClearanceViolations`, `getHash` (details below). Do this only after 3 and 5.3 step 3: these reads fill the lazy caches named in sections 3 and 5.2 (`normalContactCache`, `getUncompensatedTree`, the polygon caches). | Identical | Small to medium | About 3% on esp. On perfplusplus, `board_statistics_ms` (474 ms) exceeded the maze time of the profiled slice [prior art]. |
 | 5 | Optimizer: reuse the worker board with exact restore of ids, history and search-tree shape (4.1 b) | Identical only if the tree shape is restored too; otherwise a routing change | Medium to large | One copy per worker per pass instead of one per candidate. **Measured upper bound: about 1.5%** of optimizer-worker CPU on bm01 (4.1), so it is not worth the risk. |
 | 6 | ~~Run the hit-rate experiment for speculative search (6.2)~~ | None | Small | **Done: 0.3 to 24% survive at K = 4 on 9 boards, far below the 50% threshold.** |
@@ -546,9 +547,15 @@ Details for step 4:
 - Floating-point sums, such as the weighted length, must keep exactly the current accumulation
   order. The #933 plan notes that a different order changes optimizer decisions.
 
-Single-threaded follow-up (2026-12-20): the maze search itself is the remaining lever. Layer masks
-in the shape search tree cut 11 to 14% of CPU on esp with identical output (upstream PR #1354); see
-`review/performance.md` section 9.
+Single-threaded follow-up (2026-12-20/21): the maze search itself is the remaining lever.
+- Layer masks in the shape search tree cut 11 to 14% of CPU on esp with identical output (upstream
+  PR #1354).
+- Caching forced-pad checks within a search or drill-page geometry across searches would save at most
+  1 to 3%; both dropped.
+- Larger gains need cheaper free-space rooms or a search tree per layer. Both change routing results.
+
+See `review/performance.md` sections 9 and 10. Of the threading options, only 4 remains worth doing,
+after #1346.
 
 Not recommended:
 - parallelism inside one search (6.1);

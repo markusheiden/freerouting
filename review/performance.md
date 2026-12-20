@@ -4,6 +4,9 @@ Date: 2026-12-19. Scope: CPU and memory of the autorouter on the board that the 
 (ledstrip2, a 4-layer board of 23 x 97.5 mm with 106 parts). The review combines profiles (JFR) with a
 source review. I have not changed any code.
 
+Updated 2026-12-20/21: the follow-ups in sections 6 to 9 measure code changes, most of them now open
+upstream pull requests. Section 10 lists the status of every recommendation and the next steps.
+
 ## 1. Scenario and reproduction
 
 **Input.** `logs/perf-esp/ledstrip2.dsn`, git-ignored. It is a copy of `k2/vc_3/p.dsn` from the esp
@@ -320,7 +323,7 @@ did. They are cheap to fix, but none should be fixed for speed alone:
 5. **Investigate further:** `ForcedViaInserter`/`ForcedPadRouter` caching within one search (4.6), and
    `optChangedArea` after every connection, which is 12% in 2.6.0.
 
-## 6. Follow-up: branch `perf/maze-search-hotspots` (uncommitted)
+## 6. Follow-up: branch `perf/maze-search-hotspots` (split into upstream PRs #1343, #1344, #1345)
 
 This branch contains three changes from section 4 that should not change any routing result:
 - 4.4: `AutorouteEngine.incompleteExpansionRooms` becomes a `LinkedHashSet` (insertion order kept).
@@ -523,3 +526,54 @@ which change routing results and need a corpus measurement. A separate tree per 
 changes the walk order of the 45-degree tree and therefore the routing result.
 
 Data and scripts: `logs/maze-layermask/`.
+
+## 10. Status and next steps (2026-12-21)
+
+**Open upstream pull requests** (all awaiting maintainer review):
+
+| PR | Change | Output | Measured |
+|---|---|---|---|
+| #1343 | `incompleteExpansionRooms` as an ordered set (4.4) | identical | section 6 |
+| #1344 | backtrack cycles without allocation (4.9) | identical | section 6 |
+| #1345 | `IntOctagon.isOutside` for integer points (4.5) | identical | section 6 |
+| #1346 | publish cached convex pieces only when filled (`review/parallel.md` 5.2) | identical | race fix |
+| #1351 | make the retained autoroute database usable (4.1, section 7) | identical with the flag off | fixed, but 13% slower |
+| #1352 | `--router.neck_stagnation_passes` (section 8) | identical by default | esp: 12 to 0 unrouted with 0 |
+| #1353 | limit warnings repeated in a loop (4.1) | identical | esp: 30,485 to 27 warnings |
+| #1354 | layer masks in the shape search tree (section 9) | identical | esp: 11 to 14% less CPU |
+
+#1354 touches the same tree code as #1343 to #1345; whichever is merged later may need a rebase.
+The branch `perf/tree-inline-bounds` (octagon bounds inlined in the tree nodes, about 3.5%) is not
+yet a pull request; it should stay separate from #1354.
+
+**Status of section 5:**
+
+| # | Recommendation | Status |
+|---|---|---|
+| 1 | `stagnation_pass_limit=5` for the esp session | Open: still an estimate, not run. |
+| 2 | Why master routes esp worse than 2.6.0 | Done: #1268, fixed by the setting of #1352 (section 8). |
+| 3 | No retained database as a speed-up | Confirmed; #1351 fixes it for correctness only. |
+| 4 | Low-risk local changes | 4.4, 4.5 and 4.9 are #1343 to #1345. 4.8 (hash once per pass, guard the trace-only DRC) and the net-specific debug hooks of 4.9 are open. |
+| 5 | Forced-pad caching, `optChangedArea` | Forced-pad cache measured and dropped (section 9). `optChangedArea` is open (4% on master). |
+
+**Measured and dropped** (a perfect implementation would save less than the risk is worth):
+- forced-pad check cache within a search: 1 to 3% of CPU (section 9);
+- drill-page geometry cache across searches: at most about 2% on esp (section 9);
+- speculative parallel search, and sharing the optimizer baseline: `review/parallel.md` 6.2 and 4.1.
+
+**Next steps, in order of value:**
+1. Get the open pull requests reviewed and merged, and rebase them where they conflict. More pull
+   requests in the same code would only add conflicts.
+2. **Cheaper free-space rooms.** Room building is still 30 to 50% of CPU after #1354. Building rooms
+   only when the search reaches them, or fewer and larger rooms, is the remaining large lever. It
+   changes routing results, so it needs a before-and-after run on the golden fixtures and the PCBench
+   corpus (unrouted, full DRC, CPU).
+3. **A search tree per layer.** It would also prune the inner nodes that the masks of #1354 cannot
+   (they drop only 10% on esp, because layers are interleaved in space). It changes the walk order of
+   the 45-degree tree and therefore the routing result: same measurement as step 2.
+4. **Per-pass bookkeeping (4.8):** hash the board once per pass and skip the per-net DRC that only
+   feeds trace logs; then run the remaining checks on several threads (`review/parallel.md`, option 4,
+   after #1346). About 3% on esp, more on large boards; identical output.
+5. **For the esp session, no code:** measure `--router.autorouter.stagnation_pass_limit=5` on a few
+   board variants (estimated 20% less CPU).
+6. `optChangedArea` after every connection: profile it on master before deciding anything.
